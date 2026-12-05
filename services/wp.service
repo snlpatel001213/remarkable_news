@@ -1,0 +1,20 @@
+[Unit]
+Description=Washington Post
+After=systemd-networkd.service
+
+[Service]
+# Uses -mode fill for full-width front-page headlines; change to -mode fit to show the entire page without cropping.
+ExecStart=/home/root/bin/renews \
+    -output /usr/share/remarkable/suspended.png \
+    -verbose \
+    -cooldown COOLDOWN \
+    -url https://dedq39jz5ilmb.cloudfront.net/%%Y%%m%%d/A01_SU_EZ_DAILY_%%Y%%m%%d.pdf \
+    -strftime \
+    -fallback-days 3 \
+    -pdf-dpi 150 \
+    -mode fill
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

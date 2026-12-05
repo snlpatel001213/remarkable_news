@@ -1,0 +1,17 @@
+[Unit]
+Description=The New York Times
+After=systemd-networkd.service
+
+[Service]
+ExecStart=/home/root/bin/renews \
+    -output /usr/share/remarkable/suspended.png \
+    -verbose \
+    -cooldown COOLDOWN \
+    -url https://www.frontpages.com/the-new-york-times \
+    -xpath '//img[@id="giornale-img"]/@src' \
+    -mode fill
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

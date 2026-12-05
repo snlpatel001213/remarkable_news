@@ -1,0 +1,65 @@
+AFFECT [[4911547370760691430]]
+TRAVERSE ?#[[15885405667098360701]]
+LOCATE AFTER [[5882927607508357618]]#[[8399470819241482942]]
+INSERT {
+    // -------------------------------------------------------------------------
+    // rmNews for reMarkable OS 3.29.1.0 (Pre-Hashed xovi QMD)
+    // Hooks /qml/device/view/navigator/Sidebar.qml -> filterColumn (after filterTags)
+    // Lazy-loads /home/root/.config/rmNews/NewsApp.qml on top-level root.
+    // Icon: qrc:/ark/icons/globe (57216753307465817)
+    // -------------------------------------------------------------------------
+    ~&425121728314878811&~.~&452264033555071090&~ {
+        ~&5972374&~: rmNewsSidebarItem
+        ~&8399878573055752961&~: "rmNewsSidebarItem"
+        ~&6504315758&~: "Daily News"
+        ~&8399601734642709923&~: ~&"57216753307465817&~
+        ~&484431552542639914&~: rmNewsSidebarItem.newsInstance !== null && rmNewsSidebarItem.newsInstance.visible
+        ~&7081629735527&~.~&17520348323745447649&~: ~&7081293686258&~.~&7082020628281&~.~&15061686673205541622&~
+        ~&7081629735527&~.~&7797818826744279624&~: ~&7083038346995&~.~&214646099849&~
+
+        property var newsInstance: null
+
+        function ensureNews() {
+            if (rmNewsSidebarItem.newsInstance) {
+                return rmNewsSidebarItem.newsInstance;
+            }
+            try {
+                var topRoot = ~&6504254477&~;
+                while (topRoot && topRoot.parent) {
+                    topRoot = topRoot.parent;
+                }
+                if (!topRoot) {
+                    ~&233724020023100&~.log("[rmNews] Could not locate top-level window root item.");
+                    return null;
+                }
+
+                var comp = ~&5971598&~.createComponent("file:///home/root/.config/rmNews/NewsApp.qml");
+                if (comp.status === Component.Ready) {
+                    var app = comp.createObject(topRoot, {});
+                    if (app) {
+                        rmNewsSidebarItem.newsInstance = app;
+                        return app;
+                    }
+                } else {
+                    ~&233724020023100&~.log("[rmNews] Failed to load NewsApp.qml: " + comp.errorString());
+                }
+            } catch (e) {
+                ~&233724020023100&~.log("[rmNews] Creation exception: " + e);
+            }
+            return null;
+        }
+
+        ~&254542236275632405&~: {
+            ~&6504254477&~.~&7083211098251&~();
+            var news = rmNewsSidebarItem.ensureNews();
+            if (news) {
+                ~&233724020023100&~.log("[rmNews] Opening daily news overlay");
+                news.openNews();
+            } else {
+                ~&233724020023100&~.log("[rmNews] News overlay unavailable; check /home/root/.config/rmNews/NewsApp.qml");
+            }
+        }
+    }
+}
+END TRAVERSE
+END AFFECT

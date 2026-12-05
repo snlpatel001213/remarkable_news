@@ -1,0 +1,16 @@
+[Unit]
+Description=New York Times
+After=systemd-networkd.service
+
+[Service]
+ExecStart=/home/root/bin/renews \
+    -output /usr/share/remarkable/suspended.png \
+    -verbose \
+    -cooldown COOLDOWN \
+    -url https://nyt-today.acrogenesis.com/nyt \
+    -mode center
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

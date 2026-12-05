@@ -1,0 +1,17 @@
+[Unit]
+Description=The Guardian (UK)
+After=systemd-networkd.service
+
+[Service]
+ExecStart=/home/root/bin/renews \
+    -output /usr/share/remarkable/suspended.png \
+    -verbose \
+    -cooldown COOLDOWN \
+    -url https://www.frontpages.com/the-guardian \
+    -xpath '//img[@id="giornale-img"]/@src' \
+    -mode fill
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

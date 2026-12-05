@@ -1,0 +1,16 @@
+[Unit]
+Description=Picsum
+After=systemd-networkd.service
+
+[Service]
+ExecStart=/home/root/bin/renews \
+    -output /usr/share/remarkable/suspended.png \
+    -verbose \
+    -cooldown 600 \
+    -url https://picsum.photos/800/1200.jpg?grayscale \
+    -mode center
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

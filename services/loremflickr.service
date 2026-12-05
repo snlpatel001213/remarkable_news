@@ -1,0 +1,16 @@
+[Unit]
+Description=LoremFlickr
+After=systemd-networkd.service
+
+[Service]
+ExecStart=/home/root/bin/renews \
+    -output /usr/share/remarkable/suspended.png \
+    -verbose \
+    -cooldown 600 \
+    -url https://loremflickr.com/g/800/1200/KEYWORDS \
+    -mode center
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
