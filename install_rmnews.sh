@@ -49,15 +49,15 @@ After=NetworkManager.service
 
 [Service]
 Type=oneshot
-ExecStart=/home/root/bin/renews -daily-sync -daily-dir /home/root/.local/share/remarkable_news -sync-hour 8 -tz Asia/Kolkata -pdf-dpi 150 -fallback-days 3
+ExecStart=/home/root/bin/renews -daily-sync -daily-dir /home/root/.local/share/remarkable_news -sync-hour 8 -tz America/Los_Angeles -pdf-dpi 150 -fallback-days 0
 EOF
 
 cat > /home/root/.config/rmNews/units/renews-daily.timer <<'EOF'
 [Unit]
-Description=Daily NYT & Washington Post Sync at 08:00 IST
+Description=Daily NYT & Washington Post Sync at 08:00 PT
 
 [Timer]
-OnCalendar=*-*-* 08:00:00 Asia/Kolkata
+OnCalendar=*-*-* 08:00:00 America/Los_Angeles
 WakeSystem=false
 Persistent=false
 
@@ -67,11 +67,11 @@ EOF
 
 cat > /home/root/.config/rmNews/units/renews-watch.service <<'EOF'
 [Unit]
-Description=Passive Wi-Fi Catch-Up Watcher for Daily News
+Description=Passive Wi-Fi Catch-Up & Manual Refresh Watcher for Daily News
 After=NetworkManager.service
 
 [Service]
-ExecStart=/home/root/bin/renews -daily-watch -daily-dir /home/root/.local/share/remarkable_news -sync-hour 8 -tz Asia/Kolkata -pdf-dpi 150 -fallback-days 3
+ExecStart=/home/root/bin/renews -daily-watch -daily-dir /home/root/.local/share/remarkable_news -sync-hour 8 -tz America/Los_Angeles -pdf-dpi 150 -fallback-days 0 -api-addr 127.0.0.1:17891
 Restart=always
 RestartSec=15
 

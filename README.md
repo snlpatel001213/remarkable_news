@@ -16,11 +16,26 @@ This will install and start the update service on the reMarkable.  Every time yo
 
 By default, downloads are rate limited to once per hour (3600 s).  This can be overridden via `COOLDOWN=<seconds>` during install, or by modifying `/home/root/.config/remarkable_news/renews.service` (and running `/home/root/.config/remarkable_news/start.sh`).
 
-## reMarkable Paper Pro (aarch64 / Read-Only Root)
+## reMarkable Paper Pro (`rmNews` Reader + Daily 8:00 AM PT Sync)
 
-This repository supports the **reMarkable Paper Pro** (`aarch64`, `1620×2160` display, read-only `/`, volatile `/etc` overlay):
+For the **reMarkable Paper Pro** (`aarch64`, `1620×2160` Gallery 3 display, read-only `/`, `xovi` sidebar):
 
-- **Build & deploy directly from your Mac/Linux host** (requires Go 1.22+ and SSH access to `root@10.11.99.1` or `root@remarkable.local`):
+- **Deploy the native Daily News sidebar reader (`NYT` + `Washington Post`)**:
+
+      ./install_rmnews.sh 10.11.99.1
+      # or over Wi-Fi / mDNS:
+      ./install_rmnews.sh remarkable.local
+
+- **Schedule & battery efficiency**:
+  - Downloads both front pages once per day at **8:00 AM PT (`America/Los_Angeles`)** irrespective of local timezone (`WakeSystem=false` — never wakes a sleeping tablet).
+  - If Wi-Fi is off at 8:00 AM PT, a passive `NetworkManager` D-Bus watcher (`0%` idle CPU) downloads once when Wi-Fi next connects and skips subsequent reconnects in `<10 ms`.
+  - Tap **`↻ Refresh`** in the top bar anytime to download earlier or retry; unavailable editions and Wi-Fi/network errors are shown directly in the reader UI.
+  - Native touch gestures: two-finger pinch-to-zoom (`100%–400%`), one-finger pan, double-tap to zoom/reset, and single-tap for full screen.
+- **100% `/home`-only & reversible**: `/` (`/dev/root`) is never touched; uninstall cleanly anytime with `/home/root/.config/rmNews/uninstall.sh`.
+
+### Legacy Suspend-Screen Mode (rM1 / rM2 / Optional RMPP)
+
+- Build & deploy a single suspend-screen source from your Mac/Linux host:
 
       ./deploy.sh nyt
       # or over Wi-Fi / custom host and cooldown:
@@ -28,13 +43,8 @@ This repository supports the **reMarkable Paper Pro** (`aarch64`, `1620×2160` d
       # or via Make:
       make deploy SOURCE=nyt host=10.11.99.1
 
-- **Read-only `/` safe**: `/` (`/dev/root`) is never remounted read-write or modified. On read-only root filesystems, the installer copies the stock `suspended.png` to `/home/root/.local/share/remarkable_news/suspended.png` and bind-mounts it over `/usr/share/remarkable/suspended.png`.
-- **Reboot persistence (`tmpfs /etc` & `xovi`)**: All persistent files live under `/home/root/.config/remarkable_news/` and `/home/root/bin/renews`.
-  - If `xovi` is installed (`/home/root/xovi/scripts/pre-start/`), the installer automatically adds `50-remarkable-news.sh`, so running `ssh root@10.11.99.1 /home/root/xovi/start` after a reboot automatically restores the bind mount and restarts `renews.service`.
-  - Without `xovi`, run `/home/root/.config/remarkable_news/start.sh` after a reboot.
-- **Stop / restore stock screen / uninstall**:
-  - Temporarily stop and restore stock `suspended.png`: `/home/root/.config/remarkable_news/stop.sh`
-  - Uninstall completely: `/home/root/.config/remarkable_news/uninstall.sh`
+- On read-only root filesystems, [install.sh](install.sh) bind-mounts `/home/root/.local/share/remarkable_news/suspended.png` over `/usr/share/remarkable/suspended.png` without modifying `/dev/root`.
+- Stop / uninstall legacy mode: `/home/root/.config/remarkable_news/stop.sh` or `/home/root/.config/remarkable_news/uninstall.sh`.
 
 ## Install (Windows)
 

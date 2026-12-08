@@ -3,12 +3,12 @@ import QtQuick 2.15
 // =============================================================================
 // NewsApp.qml — Minimal Daily Front-Page Reader for reMarkable Paper Pro
 //
-// Native touch gestures:
-//   - Two-finger pinch to zoom (1.0x .. 4.0x) anchored under your fingers
-//   - Single-finger drag/pan in all directions when zoomed in
-//   - Double-tap anywhere to zoom in (2.2x at tap point) or reset to Fit (1.0x)
+// Features:
+//   - Two-finger pinch-to-zoom (1.0x..4.0x), 1-finger pan, double-tap zoom
 //   - Single-tap to toggle distraction-free full-screen mode
-//   - Top bar quick presets: Fit / Width / - / + zoom controls
+//   - Manual Refresh button (calls local loopback http://127.0.0.1:17891/refresh)
+//   - Clear E-Ink error banner & empty-state messages when a paper is unavailable
+//     or Wi-Fi / download fails
 // =============================================================================
 Item {
     id: root
@@ -26,12 +26,21 @@ Item {
     readonly property color colBorder: "#CFCBC2"
     readonly property color colPillBg: "#EDEAE2"
     readonly property color colSapphire: "#0052CC"
+    readonly property color colTerracotta: "#D9381E"
+    readonly property color colErrBg: "#FDF2F0"
+    readonly property color colErrText: "#8A1C12"
 
     readonly property string dataDir: "file:///home/root/.local/share/remarkable_news"
+    readonly property string refreshEndpoint: "http://127.0.0.1:17891/refresh"
 
     property string activePaper: "nyt"      // "nyt" | "wp"
     property bool chromeHidden: false
     property double cacheBust: 0
+
+    // Refresh & error state
+    property bool refreshing: false
+    property string refreshError: ""
+    property bool errorDismissed: false
 
     // Zoom state (1.0 = Fit entire page inside viewport)
     property real zoomScale: 1.0
@@ -57,9 +66,12 @@ Item {
 
     // Parsed state.json metadata
     property string editionUSDate: ""
-    property string syncedAtIST: ""
+    property string syncedAt: ""
     property string nytEditionDate: ""
     property string wpEditionDate: ""
+    property string nytError: ""
+    property string wpError: ""
+    property string lastError: ""
     property bool nytOk: false
     property bool wpOk: false
 
@@ -68,6 +80,8 @@ Item {
     function openNews() {
         cacheBust = Date.now();
         chromeHidden = false;
+        errorDismissed = false;
+        refreshError = "";
         resetZoom();
         loadState();
         visible = true;
@@ -84,6 +98,7 @@ Item {
     function selectPaper(paper) {
         if (activePaper === paper) return;
         activePaper = paper;
+        errorDismissed = false;
         resetZoom();
     }
 
@@ -133,14 +148,49 @@ Item {
         var m = parseInt(parts[1], 10) - 1;
         var d = parseInt(parts[2], 10);
         if (m < 0 || m > 11 || isNaN(d)) return iso;
-        return months[m] + " " + d + ", " + parts[0] + " · US";
+        return months[m] + " " + d + ", " + parts[0];
     }
 
     function activeEditionLabel() {
         var iso = (activePaper === "nyt" && nytEditionDate) ? nytEditionDate
                 : (activePaper === "wp" && wpEditionDate) ? wpEditionDate
                 : editionUSDate;
-        return iso ? formatDisplayDate(iso) : "Daily Edition";
+        return iso ? (formatDisplayDate(iso) + " · US") : "Daily Edition";
+    }
+
+    function activeErrorMessage() {
+        if (refreshError && refreshError.length > 0) {
+            return refreshError;
+        }
+        var paperErr = (activePaper === "nyt") ? nytError : wpError;
+        if (paperErr && paperErr.length > 0) {
+            var cachedIso = (activePaper === "nyt") ? nytEditionDate : wpEditionDate;
+            if (pageImage.status === Image.Ready && cachedIso && cachedIso !== editionUSDate) {
+                return paperErr + " Showing cached " + formatDisplayDate(cachedIso) + " edition.";
+            }
+            return paperErr;
+        }
+        if (pageImage.status === Image.Error && !refreshing) {
+            if (lastError && lastError.length > 0) {
+                return lastError;
+            }
+            return (activePaper === "nyt" ? "New York Times" : "Washington Post") +
+                   " front page is not downloaded yet. Tap Refresh to download.";
+        }
+        return "";
+    }
+
+    function applyStateObj(obj) {
+        if (!obj) return;
+        editionUSDate = obj.edition_us_date || "";
+        syncedAt = obj.synced_at || obj.synced_at_ist || "";
+        nytEditionDate = obj.nyt_edition_date || "";
+        wpEditionDate = obj.wp_edition_date || "";
+        nytError = obj.nyt_error || "";
+        wpError = obj.wp_error || "";
+        lastError = obj.last_error || "";
+        nytOk = !!obj.nyt_ok;
+        wpOk = !!obj.wp_ok;
     }
 
     function loadState() {
@@ -151,13 +201,7 @@ Item {
                 if (xhr.readyState === XMLHttpRequest.DONE) {
                     if (xhr.responseText && xhr.responseText.length > 2) {
                         try {
-                            var obj = JSON.parse(xhr.responseText);
-                            editionUSDate = obj.edition_us_date || "";
-                            syncedAtIST = obj.synced_at_ist || "";
-                            nytEditionDate = obj.nyt_edition_date || "";
-                            wpEditionDate = obj.wp_edition_date || "";
-                            nytOk = !!obj.nyt_ok;
-                            wpOk = !!obj.wp_ok;
+                            applyStateObj(JSON.parse(xhr.responseText));
                         } catch (pe) {
                             console.log("[rmNews] Failed to parse state.json: " + pe);
                         }
@@ -167,6 +211,53 @@ Item {
             xhr.send();
         } catch (e) {
             console.log("[rmNews] Failed to read state.json: " + e);
+        }
+    }
+
+    function triggerManualRefresh() {
+        if (refreshing) return;
+        refreshing = true;
+        refreshError = "";
+        errorDismissed = false;
+
+        try {
+            var xhr = new XMLHttpRequest();
+            xhr.open("POST", refreshEndpoint, true);
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState !== XMLHttpRequest.DONE) return;
+                refreshing = false;
+                if (xhr.status === 0) {
+                    refreshError = "Sync service is not running. Re-start via /home/root/.config/rmNews/start.sh.";
+                    return;
+                }
+                if (xhr.responseText && xhr.responseText.length > 2) {
+                    try {
+                        var res = JSON.parse(xhr.responseText);
+                        if (res.state) {
+                            applyStateObj(res.state);
+                        }
+                        if (!res.ok) {
+                            // Prefer per-paper error if present; otherwise show top-level error (e.g. Wi-Fi off)
+                            var hasPerPaperErr = (res.state && (res.state.nyt_error || res.state.wp_error));
+                            if (!hasPerPaperErr && res.error) {
+                                refreshError = res.error;
+                            }
+                        } else {
+                            refreshError = "";
+                        }
+                    } catch (pe) {
+                        refreshError = "Unexpected response from sync service.";
+                    }
+                } else if (xhr.status >= 400) {
+                    refreshError = "Refresh failed (HTTP " + xhr.status + ").";
+                }
+                cacheBust = Date.now();
+                resetZoom();
+            };
+            xhr.send();
+        } catch (e) {
+            refreshing = false;
+            refreshError = "Could not start refresh: " + e;
         }
     }
 
@@ -213,7 +304,7 @@ Item {
         Rectangle {
             id: switcherPill
             anchors.left: parent.left
-            anchors.leftMargin: 28
+            anchors.leftMargin: 24
             anchors.verticalCenter: parent.verticalCenter
             height: 58
             width: nytBtn.width + wpBtn.width + 12
@@ -228,7 +319,7 @@ Item {
 
                 Rectangle {
                     id: nytBtn
-                    width: 120
+                    width: 116
                     height: 48
                     radius: 10
                     color: root.activePaper === "nyt" ? root.colInk : "transparent"
@@ -236,7 +327,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: "NYT"
-                        font.pixelSize: 24
+                        font.pixelSize: 23
                         font.bold: root.activePaper === "nyt"
                         color: root.activePaper === "nyt" ? root.colWhite : root.colInkSub
                     }
@@ -248,7 +339,7 @@ Item {
 
                 Rectangle {
                     id: wpBtn
-                    width: 244
+                    width: 236
                     height: 48
                     radius: 10
                     color: root.activePaper === "wp" ? root.colInk : "transparent"
@@ -256,7 +347,7 @@ Item {
                     Text {
                         anchors.centerIn: parent
                         text: "Washington Post"
-                        font.pixelSize: 24
+                        font.pixelSize: 23
                         font.bold: root.activePaper === "wp"
                         color: root.activePaper === "wp" ? root.colWhite : root.colInkSub
                     }
@@ -271,24 +362,47 @@ Item {
         // Center: US Print Edition Date
         Text {
             anchors.centerIn: parent
-            anchors.horizontalCenterOffset: 20
+            anchors.horizontalCenterOffset: -10
             text: root.activeEditionLabel()
-            font.pixelSize: 23
+            font.pixelSize: 22
             font.weight: Font.Medium
             color: root.colInkSub
-            visible: root.width >= 1150
+            visible: root.width >= 1200
         }
 
-        // Right: Zoom controls (- / Fit or % / + / Width) + Close
+        // Right: Refresh, Zoom (- / Width or % / +), and Close
         Row {
             anchors.right: parent.right
-            anchors.rightMargin: 28
+            anchors.rightMargin: 24
             anchors.verticalCenter: parent.verticalCenter
             spacing: 10
 
+            // Manual Refresh button
+            Rectangle {
+                width: root.refreshing ? 132 : 124
+                height: 56
+                radius: 12
+                color: root.refreshing ? root.colSapphire : root.colWhite
+                border.color: root.refreshing ? root.colSapphire : root.colBorder
+                border.width: 2
+
+                Text {
+                    anchors.centerIn: parent
+                    text: root.refreshing ? "Syncing..." : "↻ Refresh"
+                    font.pixelSize: 21
+                    font.bold: true
+                    color: root.refreshing ? root.colWhite : root.colSapphire
+                }
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !root.refreshing
+                    onClicked: root.triggerManualRefresh()
+                }
+            }
+
             // Zoom Out (-)
             Rectangle {
-                width: 52
+                width: 50
                 height: 56
                 radius: 12
                 color: root.colWhite
@@ -309,9 +423,9 @@ Item {
                 }
             }
 
-            // Zoom Reset / Fit / Width toggle button
+            // Zoom Reset / Width toggle
             Rectangle {
-                width: 118
+                width: 106
                 height: 56
                 radius: 12
                 color: root.zoomScale > 1.02 ? root.colSapphire : root.colWhite
@@ -321,7 +435,7 @@ Item {
                 Text {
                     anchors.centerIn: parent
                     text: root.zoomScale > 1.02 ? (Math.round(root.zoomScale * 100) + "%") : "Width"
-                    font.pixelSize: 22
+                    font.pixelSize: 21
                     font.bold: true
                     color: root.zoomScale > 1.02 ? root.colWhite : root.colInk
                 }
@@ -339,7 +453,7 @@ Item {
 
             // Zoom In (+)
             Rectangle {
-                width: 52
+                width: 50
                 height: 56
                 radius: 12
                 color: root.colWhite
@@ -362,7 +476,7 @@ Item {
 
             // Close (X)
             Rectangle {
-                width: 58
+                width: 56
                 height: 56
                 radius: 12
                 color: root.colWhite
@@ -385,11 +499,80 @@ Item {
     }
 
     // -------------------------------------------------------------------------
+    // Status / Error Banner (Shown when refreshing or when a paper has an error)
+    // -------------------------------------------------------------------------
+    Rectangle {
+        id: infoBanner
+        property string errText: root.activeErrorMessage()
+        property bool showRefreshBanner: root.refreshing
+        property bool showErrorBanner: !root.refreshing && !root.errorDismissed && errText.length > 0 && pageImage.status === Image.Ready
+        property bool bannerActive: !root.chromeHidden && (showRefreshBanner || showErrorBanner)
+
+        anchors.top: topBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: bannerActive ? (bannerText.implicitHeight + 28) : 0
+        visible: bannerActive
+        color: showRefreshBanner ? root.colPillBg : root.colErrBg
+        z: 9
+
+        Rectangle {
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 2
+            color: infoBanner.showRefreshBanner ? root.colBorder : root.colTerracotta
+        }
+
+        Text {
+            id: bannerText
+            anchors.left: parent.left
+            anchors.leftMargin: 28
+            anchors.right: dismissErrBtn.visible ? dismissErrBtn.left : parent.right
+            anchors.rightMargin: 20
+            anchors.verticalCenter: parent.verticalCenter
+            wrapMode: Text.WordWrap
+            font.pixelSize: 21
+            font.weight: Font.Medium
+            color: infoBanner.showRefreshBanner ? root.colInk : root.colErrText
+            text: infoBanner.showRefreshBanner
+                ? "Downloading NYT & Washington Post front pages (takes ~25s)..."
+                : ("⚠  " + infoBanner.errText)
+        }
+
+        Rectangle {
+            id: dismissErrBtn
+            visible: infoBanner.showErrorBanner
+            anchors.right: parent.right
+            anchors.rightMargin: 24
+            anchors.verticalCenter: parent.verticalCenter
+            width: 44
+            height: 44
+            radius: 10
+            color: root.colWhite
+            border.color: root.colTerracotta
+            border.width: 1
+
+            Text {
+                anchors.centerIn: parent
+                text: "✕"
+                font.pixelSize: 20
+                font.bold: true
+                color: root.colErrText
+            }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.errorDismissed = true
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Main Newspaper Viewport (Native Pinch-to-Zoom + 1-Finger Pan + Double-Tap)
     // -------------------------------------------------------------------------
     Item {
         id: viewport
-        anchors.top: topBar.bottom
+        anchors.top: infoBanner.bottom
         anchors.bottom: bottomBar.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -408,7 +591,6 @@ Item {
             contentWidth: Math.max(width, root.baseWidth * root.zoomScale)
             contentHeight: Math.max(height, root.baseHeight * root.zoomScale)
 
-            // Full-resolution page image centered inside Flickable contentItem
             Image {
                 id: pageImage
                 width: root.baseWidth * root.zoomScale
@@ -489,28 +671,70 @@ Item {
             }
         }
 
-        // Loading / Empty state when paper hasn't been synced yet
-        Column {
+        // Empty / Error State (when no cached PNG exists yet for this paper)
+        Rectangle {
             anchors.centerIn: parent
-            spacing: 18
+            width: Math.min(parent.width - 120, 960)
+            height: emptyCol.implicitHeight + 80
+            radius: 18
+            color: root.colWhite
+            border.color: root.activeErrorMessage().length > 0 ? root.colTerracotta : root.colBorder
+            border.width: 2
             visible: pageImage.status !== Image.Ready
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: pageImage.status === Image.Loading
-                    ? "Loading front page..."
-                    : (root.activePaper === "nyt" ? "New York Times" : "Washington Post") + " not yet downloaded"
-                font.pixelSize: 30
-                font.bold: true
-                color: root.colInk
-            }
+            Column {
+                id: emptyCol
+                anchors.centerIn: parent
+                width: parent.width - 80
+                spacing: 20
 
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter
-                text: "Front pages sync once daily at 8:00 AM IST\n(or automatically the next time Wi-Fi turns on)."
-                horizontalAlignment: Text.AlignHCenter
-                font.pixelSize: 22
-                color: root.colInkMuted
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: pageImage.status === Image.Loading
+                        ? "Loading front page..."
+                        : root.refreshing
+                        ? "Downloading front pages..."
+                        : (root.activePaper === "nyt" ? "New York Times" : "Washington Post") + " Unavailable"
+                    font.pixelSize: 30
+                    font.bold: true
+                    color: root.activeErrorMessage().length > 0 && !root.refreshing ? root.colErrText : root.colInk
+                }
+
+                Text {
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                    text: root.refreshing
+                        ? "Fetching NYT & Washington Post PDFs and rendering for Paper Pro..."
+                        : (root.activeErrorMessage().length > 0
+                            ? root.activeErrorMessage()
+                            : "Front pages sync once daily at 8:00 AM PT\n(or automatically the next time Wi-Fi turns on).")
+                    font.pixelSize: 22
+                    color: root.colInkSub
+                }
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: !root.refreshing && pageImage.status !== Image.Loading
+                    width: 240
+                    height: 58
+                    radius: 12
+                    color: root.colSapphire
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "↻  Refresh Now"
+                        font.pixelSize: 23
+                        font.bold: true
+                        color: root.colWhite
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: root.triggerManualRefresh()
+                    }
+                }
             }
         }
     }
@@ -540,9 +764,9 @@ Item {
             anchors.left: parent.left
             anchors.leftMargin: 28
             anchors.verticalCenter: parent.verticalCenter
-            text: root.syncedAtIST
-                ? ("Synced " + root.syncedAtIST + " · Pinch to zoom · Double-tap · Tap for full screen")
-                : "Pinch to zoom · Double-tap · Tap for full screen"
+            text: root.syncedAt
+                ? ("Synced " + root.syncedAt + " · Auto 08:00 PT · Pinch to zoom")
+                : "Auto sync 08:00 PT · Pinch to zoom · Double-tap"
             font.pixelSize: 19
             color: root.colInkMuted
         }

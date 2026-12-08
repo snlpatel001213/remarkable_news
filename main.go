@@ -88,7 +88,8 @@ func main() {
 	daily_watch := flag.Bool("daily-watch", false, "passively watch D-Bus for Wi-Fi online and trigger -daily-sync once per day")
 	daily_dir := flag.String("daily-dir", defaultDailyDir, "directory for 1-day cached nyt.png, wp.png, and state.json")
 	sync_hour := flag.Int("sync-hour", 8, "local hour (0-23) in -tz when daily sync window opens")
-	tz_name := flag.String("tz", "Asia/Kolkata", "IANA timezone for daily sync schedule")
+	tz_name := flag.String("tz", defaultSyncTZ, "IANA timezone for daily sync schedule")
+	api_addr := flag.String("api-addr", defaultAPIAddr, "loopback HTTP address for manual refresh API in -daily-watch mode")
 	force := flag.Bool("force", false, "force -daily-sync even if today's slot is already complete")
 	post_cmd := flag.String("post-cmd", "", "optional shell command to execute after saving the image")
 	// top := flag.Int("top", 0, "crop from top")
@@ -113,7 +114,7 @@ func main() {
 	}
 
 	if *daily_watch {
-		runDailyWatch(*daily_dir, *sync_hour, *tz_name, *pdf_dpi, *fallback_days, *verbose)
+		runDailyWatch(*daily_dir, *sync_hour, *tz_name, *pdf_dpi, *fallback_days, *api_addr, *verbose)
 		return
 	}
 
